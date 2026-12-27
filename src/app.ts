@@ -1,3 +1,4 @@
+import { aiRecords } from "./ai-records";
 import { installSearchableSelects } from "./searchable-select";
 import { renderFavspace, installFavspaceDrop } from "./favspace";
 import { appConfirm, appPrompt, appConfirmDeletion, isDeletionConfirmationEnabled, setDeletionConfirmationEnabled } from "./dialogs";
@@ -8968,3 +8969,32 @@ if (!hasStoredWorkspace) openSetupWizard(true);
 window.addEventListener("beforeunload", () => { window.clearTimeout(formDraftTimer); persistCurrentFormDraft(); });
 
 installFavspaceDrop(() => state, () => activeView === "favspace", save, render);
+
+if (desktop?.aiResult) window.addEventListener("rota-ai", async event => {
+  const { id, expires, resource, recordId, changes } = (event as CustomEvent).detail;
+  const reply = (status: number, data: unknown) => desktop.aiResult!(id, status, data);
+  if (Date.now() >= expires) return;
+  if (unreadableWorkspace !== null) return reply(503, { error: "Çalışma alanı okunamadı." });
+  if (changes && (inlineBacklogEdit || modalRoot.querySelector(".modal") || document.activeElement?.matches("input, textarea, select, [contenteditable]")))
+    return reply(409, { error: "Rota’da düzenleme açık." });
+  let result;
+  try {
+    result = aiRecords(state, {resource, recordId, changes}, {
+      assignments: getWorkAssignments,
+      changed(item, created, fields) {
+        if (fields.includes("memberIds")) syncLegacyAssignmentFields(item);
+        addWorkActivity(item, created ? "created" : "change", (created ? "AI oluşturdu · " : "AI güncelledi · ") + fields.join(", "));
+        item.activity![0].actor = "AI";
+      }
+    });
+  } catch (error) {
+    return reply(400, {error: error instanceof Error ? error.message : "Geçersiz kayıt."});
+  }
+  if (!changes || result.status >= 400) return reply(result.status,result.data);
+  const saved = save();
+  const write = workspaceStore.savedToDisk();
+  render();
+  if (!saved || !await write.catch(() => false)) return reply(503, { error: "Değişiklik bellekte, disk kaydı doğrulanamadı." });
+  toast(recordId ? "AI güncelledi · " + recordId : "AI kayıt oluşturdu");
+  return reply(result.status, result.data);
+});

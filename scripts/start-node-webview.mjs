@@ -1,3 +1,4 @@
+import { createAiApi } from "./ai-api.mjs";
 import { installNativeFileDrop } from "./native-file-drop.mjs";
 import { fileShortcuts } from "./file-shortcuts.mjs";
 import { Application, Notification } from "@webviewjs/webview";
@@ -245,10 +246,18 @@ const automaticBackup = async (workspace) => {
 };
 const allowedAssets = new Set(["/", "/index.html", "/src/styles.css", "/src/po-tools.css", "/dist/renderer/app.js", "/dist/renderer/diagram.js"]);
 const bridgeToken = randomUUID();
+let rendererReady = false;
+const aiApi = createAiApi(process.env.ROTA_AI_TOKEN, command => {
+  if (!rendererReady) throw new Error("Arayüz henüz hazır değil.");
+  const payload = JSON.stringify(JSON.stringify(command));
+  webview.evaluateScript(`window.dispatchEvent(new CustomEvent("rota-ai", {detail: JSON.parse(${payload})}))`);
+});
+delete process.env.ROTA_AI_TOKEN;
 const assetServer = createServer(async (request, response) => {
   let pathname;
   try { pathname = decodeURIComponent(new URL(request.url || "/", "http://127.0.0.1").pathname); }
   catch { response.writeHead(400).end("Bad request"); return; }
+  if (aiApi && pathname.startsWith("/ai/")) return aiApi.handle(request, response);
   if (pathname === "/desktop-api") {
     if (request.method !== "POST" || request.headers.origin !== appOrigin || request.headers["x-rota-token"] !== bridgeToken) {
       response.writeHead(403).end("Forbidden"); return;
@@ -293,7 +302,7 @@ const appPort = Number(process.env.ROTA_APP_PORT) || 41739;
 await new Promise((resolveListen, rejectListen) => { assetServer.once("error", rejectListen); assetServer.listen(appPort, "127.0.0.1", resolveListen); });
 const appOrigin = `http://127.0.0.1:${appPort}`;
 const appIcon = await loadWindowIcon();
-const appWindow = app.createBrowserWindow({ title: "Rota", width: 1440, height: 920, minWidth: 1080, minHeight: 720, windowsClassName: "HburakSavasRota", windowsTaskbarIcon: { data: appIcon.pixels, width: appIcon.width, height: appIcon.height } });
+const appWindow = app.createBrowserWindow({ visible: false, title: "Rota", width: 1440, height: 920, minWidth: 1080, minHeight: 720, windowsClassName: "HburakSavasRota", windowsTaskbarIcon: { data: appIcon.pixels, width: appIcon.width, height: appIcon.height } });
 appWindow.setWindowIcon(appIcon.pixels, appIcon.width, appIcon.height);
 appWindow.setTaskbarIcon(appIcon.pixels, appIcon.width, appIcon.height);
 // WebViewJS 0.6.0'ın senkron navigationHandler callback'i Windows'ta
@@ -317,7 +326,19 @@ const pomodoro = createPomodoroController({
   })
 });
 appWindow.on("close", () => pomodoro.dispose());
+// Windows'ta ilk gezinme sırasında görünür pencerenin olay döngüsü yerel HTTP
+// sunucusunu durdurabiliyor. Arayüz hazır olunca göster, yükleme hatasını da gizleme.
+let windowShown = false;
+function showMainWindow() {
+  if (windowShown) return;
+  windowShown = true;
+  clearTimeout(showFallback);
+  appWindow.setVisible(true);
+}
+const showFallback = setTimeout(showMainWindow, 8000);
 const desktopMethods = {
+  rendererReady: () => { rendererReady = true; showMainWindow(); },
+  ...(aiApi ? { aiResult: aiApi.finish } : {}),
   resolveDroppedFileShortcuts: async () => { const paths = nativeDropBridge.consumePaths(); return paths.length ? fileShortcuts(paths) : []; },
   createFileShortcuts: fileShortcuts,
   pickFileShortcuts: async () => { const paths = await appWindow.openFileDialog({ multiple: true, title: "Favspace’e dosya kısayolu ekle", filters: [{ name: "Tüm dosyalar", extensions: ["*"] }] }); return paths.length ? fileShortcuts(paths) : []; },
@@ -400,7 +421,8 @@ const desktopBootScript = navigationPreload + `window.rotaDesktop = Object.fromE
   const result = await response.json();
   if (!response.ok || result.error) throw new Error(result.error || 'Masaüstü işlemi başarısız.');
   return result.result;
-}]));`;
+}]));
+window.addEventListener("DOMContentLoaded", () => window.rotaDesktop.rendererReady(), { once: true });`;
 
 const nativeDropBridge = installNativeFileDrop(appWindow, webview);
 installDesktopShutdown(app, assetServer, appWindow, () => workspaceFile.flushSync());

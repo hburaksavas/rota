@@ -57,9 +57,9 @@ async function closeGracefully({ child, browser }) {
 }
 
 async function addTask(page, title) {
-  await page.locator('.personal-tasks textarea[name="message"]').fill(title);
-  await page.locator('.personal-tasks textarea[name="message"]').press("Enter");
-  await page.locator(".personal-tasks .personal-record-open").filter({ hasText: title }).waitFor();
+  await page.locator('[data-dashboard-panel=tasks] textarea[name="message"]').fill(title);
+  await page.locator('[data-dashboard-panel=tasks] textarea[name="message"]').press("Enter");
+  await page.locator("[data-dashboard-panel=tasks] .personal-record-open").filter({ hasText: title }).waitFor();
 }
 
 let session;
@@ -68,6 +68,7 @@ try {
   session = await launch();
   await session.page.locator('#setup-form button[type="submit"]').click();
   await session.page.locator(".workspace-command-context").click();
+  await session.page.locator('[data-workspace-section="tasks"]').click();
   await addTask(session.page, "Dosyaya yazılan görev");
   await waitFor(async () => (await readWorkspace()).tasks.some((task) => task.title === "Dosyaya yazılan görev"), "Görev workspace.json dosyasına yazılmadı.");
 
@@ -81,7 +82,8 @@ try {
   // 3. Yeniden açılış: kayıtlar dosyadan okunur, kurulum istenmez.
   session = await launch();
   await session.page.locator(".workspace-command-context").click();
-  await session.page.locator(".personal-tasks .personal-record-open").filter({ hasText: "Kapanıştan hemen önce" }).waitFor();
+  await session.page.locator('[data-workspace-section="tasks"]').click();
+  await session.page.locator("[data-dashboard-panel=tasks] .personal-record-open").filter({ hasText: "Kapanıştan hemen önce" }).waitFor();
   assert.equal(await session.page.locator("#setup-form").count(), 0);
   await addTask(session.page, "İkinci oturum");
   await waitFor(async () => (await readWorkspace()).tasks.some((task) => task.title === "İkinci oturum"), "İkinci oturum kaydı yazılmadı.");
@@ -93,7 +95,8 @@ try {
   await rm(workspacePath);
   session = await launch();
   await session.page.locator(".workspace-command-context").click();
-  await session.page.locator(".personal-tasks .personal-record-open").filter({ hasText: "İkinci oturum" }).waitFor();
+  await session.page.locator('[data-workspace-section="tasks"]').click();
+  await session.page.locator("[data-dashboard-panel=tasks] .personal-record-open").filter({ hasText: "İkinci oturum" }).waitFor();
   await waitFor(async () => (await readWorkspace()).tasks.some((task) => task.title === "İkinci oturum"), "localStorage kaydı dosyaya taşınmadı.");
   assert.deepEqual(session.errors, []);
   await closeGracefully(session);

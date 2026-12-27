@@ -13,12 +13,14 @@ export function createWorkspaceStore(key: string, bridge: DesktopBridge | undefi
   const fileMode = Boolean(boot && typeof bridge?.writeWorkspace === "function");
   const readLocal = (): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
   let sequence = 0;
+  let lastWrite = Promise.resolve(true);
   let current: string | null = fileMode && boot?.status === "ok" ? boot.raw : fileMode && boot?.status === "error" ? null : readLocal();
   const bootError = fileMode && boot?.status === "error" ? boot.message || "Çalışma alanı dosyası okunamadı." : null;
 
   function send(raw: string): void {
     const id = ++sequence;
-    bridge!.writeWorkspace(raw, id).then(() => { if (id === sequence) hooks.saved(); }, (error) => { if (id === sequence) hooks.failed(error); });
+    lastWrite = bridge!.writeWorkspace(raw, id);
+    lastWrite.then(() => { if (id === sequence) hooks.saved(); }, (error) => { if (id === sequence) hooks.failed(error); });
   }
 
   // İlk masaüstü açılışında mevcut localStorage kaydı değiştirilmeden dosyaya kopyalanır; localStorage silinmez.
@@ -28,6 +30,7 @@ export function createWorkspaceStore(key: string, bridge: DesktopBridge | undefi
   }
 
   return {
+    savedToDisk: () => lastWrite,
     fileMode,
     bootError,
     migrated,

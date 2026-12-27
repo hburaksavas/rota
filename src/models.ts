@@ -560,6 +560,7 @@ interface PomodoroSession {
 
 type WorkspaceBoot = { status: "ok"; raw: string } | { status: "missing" } | { status: "error"; message: string };
 interface DesktopBridge {
+  aiResult?(id: string, status: number, data: unknown): Promise<void>;
   writeWorkspace(raw: string, sequence: number): Promise<boolean>;
   pomodoroGet(): Promise<PomodoroSession | null>;
   pomodoroStart(input: { kind: WorkspaceFocusKind; recordId: string; title: string; minutes: number; breakMinutes: number }): Promise<PomodoroSession>;

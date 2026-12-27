@@ -18,6 +18,8 @@
 
 ## Tamamlanan
 
+- **[Yerel AI HTTP API’si](ai-api.md)** · Anahtarla erişilen rehber, ürün ve üye listeleri, plan, Backlog işi ve kişisel görev oluşturma ve güncelleme, kişi atama ve analiz, yazılım, test eforlarını düzenleme.
+
 - **Notlar, Sorular ve Görevler sekmeleri** — 23 Kasım 2026. Zamanı gelen, Yanıt bekleyen, Planlı ve Yanıtlanan sekmeleri ile kişisel takip eylemleri kaldırılır. Notlar, Sorular ve Görevler kendi kayıtlarını gösterir. Üç sekmede aynı alttan sohbet girişi kullanılır; tür sekmeye göre seçilir, Enter ile kayıt ve Shift+Enter ile yeni satır desteklenir. Taslak metin ve iş bağlantısı sekme bazında korunur. Eski takip verileri yedek uyumluluğu için saklanır.
 
 - **Silme onayı tercihi** — 23 Kasım 2026. Silme onayındaki Bir daha sorma seçimi yalnızca işlem onaylanınca bu cihazda saklanır. Ayarlar > Genel > Silme işlemleri bölümündeki Silmeden önce onay iste seçeneğiyle tekrar açılabilir. Tercih silme işlemlerinde ortaktır; diğer onaylar korunur.
