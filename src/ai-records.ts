@@ -1,7 +1,9 @@
-import { planDay, planningMembers, planningPhases } from "./planning-schedule";
+import {delivery,memberDirectory} from "./ai-delivery";
+import {allowedItemIds, type AiAccess} from "./ai-access";
+import { todayInPlan, planDay, planningPhases } from "./planning-schedule";
 
-interface AiCommand {
-  resource: "products" | "members" | "plans" | "items" | "tasks";
+export interface AiCommand {
+  resource: "sprints" | "releases" | "products" | "members" | "plans" | "items" | "tasks";
   recordId?: string;
   changes?: Record<string, unknown>;
 }
@@ -25,38 +27,54 @@ function updatePhases(old: WorkPlanningPhase[], patch: unknown, members: Set<str
       continue;
     }
     check(!previous?.completedOn, label + " tamamlanmış.");
-    check(object(delta) && Object.keys(delta).length && Object.keys(delta).every(k => k === "minutes" || k === "memberId"), label + " alanları geçersiz.");
+    check(object(delta) && Object.keys(delta).length && Object.keys(delta).every(k => k === "minutes" || k === "memberId" || k === "completedOn"), label + " alanları geçersiz.");
     const {memberId, minutes} = {...previous, ...delta};
     check(memberId && members.has(memberId), label + " sorumlusu geçersiz.");
     check(minutes && Number.isInteger(minutes) && minutes >= 15 && minutes <= 600000, label + " eforu 15–600000 tam dakika olmalı.");
-    phases.push({kind, memberId, minutes});
+    const completedOn = delta.completedOn;
+    if (completedOn !== undefined) {
+      check(typeof completedOn === "string" && Number.isFinite(planDay(completedOn)) && completedOn <= todayInPlan() &&
+        phases.every(p => p.completedOn && p.completedOn <= completedOn), "Geçersiz faz bitiş tarihi veya sırası.");
+      phases.push({kind,memberId,minutes,completedOn});
+    } else phases.push({kind,memberId,minutes});
   }
   check(!phases.some((p,i) => p.completedOn && phases.slice(0,i).some(q => !q.completedOn)), "Tamamlanmış fazdan önce açık faz eklenemez.");
   return phases;
 }
 
-export function aiRecords(state: WorkspaceState, command: AiCommand, hooks: {
+export interface AiHooks {
   assignments(item: WorkItem): WorkAssignment[];
+  status(item:WorkItem, status:WorkStatus, blocker?:Omit<WorkBlocker,"openedAt">):void;
   changed(item: WorkItem, created: boolean, fields: string[]): void;
-}) {
-  const {resource, recordId, changes} = command;
-  const members = planningMembers(state);
+}
+export function aiRecords(state: WorkspaceState, command: AiCommand, hooks: AiHooks, access:AiAccess = {}) {
+  if (command.resource === "sprints" || command.resource === "releases") return delivery(state,command,hooks,access);
+  const {recordId,changes} = command;
+  const resource = command.resource;
+  const members = memberDirectory(state);
   const ids = new Set(members.map(m => m.id));
-  const products = state.projects.filter(p => !p.archived);
+  const permitted = (id?:string) => !access.productIds || (!!id && access.productIds.includes(id));
+  const visible = allowedItemIds(state,access);
+  const products = state.projects.filter(p => !p.archived && permitted(p.id));
   const plans = state.projectPlans || [];
-  const items = state.items.filter(i => !i.archived);
+  const items = state.items.filter(i => !i.archived && permitted(i.projectId));
   function list() {
     switch (resource) {
       case "products": return products.map(({id,name}) => ({id,name}));
       case "members": return members;
-      case "plans": return plans.map(({id,name,productId,startDate,targetDate,memberIds}) => ({id,name,productId,startDate,targetDate,memberIds}));
-      case "tasks": return state.tasks.map(({id,title,due,done,owner}) => {
+      case "plans": return plans.filter(p => permitted(p.productId)).map(({id,name,productId,startDate,targetDate,memberIds}) => ({id,name,productId,startDate,targetDate,memberIds}));
+      case "tasks": return (access.productIds ? [] : state.tasks).map(({id,title,due,done,owner}) => {
         const matches = members.filter(m => m.name === owner);
         return {id,title,due,done,ownerId: matches.length === 1 ? matches[0].id : undefined};
       });
       case "items": return items.map(item => ({
-        id:item.id, title:item.title, type:item.type, status:item.status, priority:item.priority, productId:item.projectId,
+        id:item.id, sprintId:item.sprintId,releaseId:item.releaseId,title:item.title, type:item.type, status:item.status, priority:item.priority, productId:item.projectId,
+        labels:item.labels,
+        ...(access.itemDetails ? {description:item.description,acceptance:item.acceptance,
+          blocker:item.status === "Bloke" && item.blocker ? {reason:item.blocker.reason,expectedAction:item.blocker.expectedAction,
+            nextStep:item.blocker.nextStep,ownerId:members.find(m => m.name === item.blocker?.owner)?.id} : undefined} : {}),
         startDate:item.startDate, targetDate:item.targetDate, planId:item.planning?.planId,
+        group:item.planning?.group, dependsOnIds:(item.dependsOnIds || []).filter(id => !visible || visible.has(id)),
         memberIds:hooks.assignments(item).map(a => a.memberId || state.teams.find(t => t.id === a.teamId)?.memberIds?.[a.member]).filter(Boolean),
         phases:Object.fromEntries((item.planning?.phases || []).map(({kind,memberId,minutes,completedOn}) => [kind,{memberId,minutes,completedOn}]))
       }));
@@ -106,7 +124,26 @@ export function aiRecords(state: WorkspaceState, command: AiCommand, hooks: {
     else state.tasks.unshift(draft);
   } else if (resource === "items") {
     const item = items.find(i => i.id === id);
-    const {memberIds,planId,phases,productId,...fields} = changes;
+    const {memberIds,planId,phases,productId,group,status,blocker,...fields} = changes;
+    check(fields.type === undefined || ["Task","Bug","Story"].some(t => fields.type === t),"İş türü geçersiz.");
+    check(fields.description === undefined || (typeof fields.description === "string" && fields.description.length <= 12000),"Açıklama geçersiz.");
+    for (const key of ["acceptance","labels"]) {
+      const values = fields[key];
+      if (values === undefined) continue;
+      check(Array.isArray(values) && values.length <= 100 && values.every(v => typeof v === "string" && v.trim() && v.length <= (key === "labels" ? 80 : 1000)), "Metin listesi geçersiz.");
+      fields[key] = [...new Set(values.map(v => v.trim()))];
+    }
+    const statuses:WorkStatus[] = ["Yeni","Analiz ediliyor","Hazır","Devam ediyor","Bloke","Tamamlandı"];
+    check(status === undefined || statuses.some(s => s === status),"Durum geçersiz.");
+    let blocking:Omit<WorkBlocker,"openedAt"> | undefined;
+    if (blocker !== undefined || status === "Bloke") {
+      check(status === "Bloke" && object(blocker) && Object.keys(blocker).every(k => ["reason","nextStep","expectedAction","ownerId"].includes(k)), "Blokaj bilgilerini durumla birlikte gönder.");
+      const owner = members.find(m => m.id === blocker.ownerId);
+      const {reason,nextStep,expectedAction} = blocker;
+      check(owner && typeof reason === "string" && reason.trim() && typeof nextStep === "string" && nextStep.trim() &&
+        typeof expectedAction === "string" && expectedAction.trim(), "Blokaj nedeni, beklenen iş, sonraki adım ve takip sahibi gerekli.");
+      blocking = {reason,nextStep,expectedAction,owner:owner.name};
+    }
     check(fields.priority === undefined || ["Kritik","Yüksek","Orta","Düşük"].some(v => v === fields.priority), "Öncelik geçersiz.");
     const draft: WorkItem = Object.assign({id,projectId:productId,project:product?.name,type:"Task",status:"Yeni",priority:"Orta",area:"",description:"",acceptance:[],attachments:[],labels:[]},item,fields,{updated:"Az önce"});
     if (Array.isArray(memberIds)) draft.assignments = memberIds.map(memberId => {
@@ -114,15 +151,33 @@ export function aiRecords(state: WorkspaceState, command: AiCommand, hooks: {
       const team = state.teams.find(t => t.memberIds?.[member.name] === memberId)!;
       return {teamId:team.id,member:member.name,memberId,scope:item?.assignments?.find(a => a.memberId === memberId)?.scope};
     });
-    if (planId !== undefined || phases !== undefined) {
-      const selected = planId === undefined ? item?.planning?.planId : planId;
+    if (fields.dependsOnIds !== undefined) {
+      const deps = fields.dependsOnIds;
+      const byId = new Map(items.map(entry => [entry.id, entry]));
+      check(Array.isArray(deps) && deps.every(d => byId.has(d)) && deps.length === new Set(deps).size, "Bağımlılık bulunamadı veya tekrarlı.");
+      check(!visible || !item?.dependsOnIds?.some(d => !visible.has(d)), "Kapsam dışı bağımlılıklar değiştirilemez.");
+      const queue = [...deps];
+      const seen = new Set<string>();
+      while (queue.length) {
+        const dep = queue.pop();
+        check(dep !== id, "İş bağımlılığı döngü oluşturuyor.");
+        if (seen.has(dep)) continue;
+        seen.add(dep);
+        queue.push(...(byId.get(dep)?.dependsOnIds || []));
+      }
+    }
+    if (planId !== undefined || phases !== undefined || group !== undefined) {
+      const selected = planId === undefined ? item?.planning?.planId : planId ?? undefined;
       const plan = plans.find(p => p.id === selected && p.productId === draft.projectId);
       check(selected === undefined || plan, "Plan bulunamadı veya başka ürüne ait.");
       const old = item?.planning?.phases || [];
       const updated = phases === undefined ? old : updatePhases(old, phases, ids);
       check(!plan || updated.every(p => p.completedOn || plan.memberIds.includes(p.memberId)), "Faz sorumlusunu önce plan ekibine ekle.");
-      draft.planning = {planId:plan?.id,group:plan?.id === item?.planning?.planId ? item?.planning?.group : undefined,phases:updated};
+      if (group !== undefined) check(plan && typeof group === "string" && group.length <= 120, "İş paketi için plan ve en çok 120 karakterlik ad gerekli.");
+      const previousGroup = plan?.id === item?.planning?.planId ? item?.planning?.group : undefined;
+      draft.planning = {planId:plan?.id,group:typeof group === "string" ? group.trim() : previousGroup,phases:updated};
     }
+    if (status !== undefined) hooks.status(draft,status as WorkStatus,blocking);
     hooks.changed(draft,!item,Object.keys(changes));
     if (item) Object.assign(item,draft);
     else { state.items.unshift(draft); items.unshift(draft); }

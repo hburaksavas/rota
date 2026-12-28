@@ -18,6 +18,12 @@
 
 ## Tamamlanan
 
+- **Yetkinlik, sprint ve release planlaması.** Takım üyesi profilleri, kapasite ve yetkinlik önerileri, sprint kapsamı ve kapanış özeti, release tarihçesi ve işlerin hazır olma kontrolü eklendi. [AI API](ai-api.md) etkin izinlere göre OpenAPI 3.1 sözleşmesi ve konu bazlı rehber sunar.
+
+- **AI erişim kapsamı, işlem geçmişi ve Backlog yönetimi.** Ürün kısıtı, ayrıntı ve arşiv izinleri, Ayarlar’da işlem geçmişi, Story ve Bug oluşturma, durum ve blokaj düzenleme, faz tamamlama, arşivden çıkarma, filtreli arama ve planlama özeti. [İzinler ve örnekler](ai-api.md)
+
+- **AI ile plan analizi ve toplu değişiklikler.** Salt okunur erişim, masaüstü başlangıç verisi için oturum doğrulaması, kişi kapasitesi ve iş yükü, takvim, risk özeti, bağımlılıklar, iş paketleri, plan simülasyonu, toplu doğrulama ve uygulama, işlem geçmişi ve son işlemi geri alma. [API kullanım örnekleri](ai-api.md)
+
 - **[Yerel AI HTTP API’si](ai-api.md)** · Anahtarla erişilen rehber, ürün ve üye listeleri, plan, Backlog işi ve kişisel görev oluşturma ve güncelleme, kişi atama ve analiz, yazılım, test eforlarını düzenleme.
 
 - **Notlar, Sorular ve Görevler sekmeleri** — 23 Kasım 2026. Zamanı gelen, Yanıt bekleyen, Planlı ve Yanıtlanan sekmeleri ile kişisel takip eylemleri kaldırılır. Notlar, Sorular ve Görevler kendi kayıtlarını gösterir. Üç sekmede aynı alttan sohbet girişi kullanılır; tür sekmeye göre seçilir, Enter ile kayıt ve Shift+Enter ile yeni satır desteklenir. Taslak metin ve iş bağlantısı sekme bazında korunur. Eski takip verileri yedek uyumluluğu için saklanır.

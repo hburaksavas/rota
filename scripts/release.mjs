@@ -53,7 +53,7 @@ try {
     "dist/renderer/app.js", "dist/renderer/diagram.js",
     "scripts/start-node-webview.mjs", "scripts/native-file-drop.mjs",
     "scripts/file-shortcuts.mjs", "scripts/pomodoro.mjs",
-    "scripts/desktop-lifecycle.mjs", "scripts/workspace-file.mjs", "scripts/ai-api.mjs"
+    "scripts/desktop-lifecycle.mjs", "scripts/workspace-file.mjs", "scripts/ai-api.mjs", "scripts/ai-contract.mjs"
   ];
   for (const file of files) {
     const destination = join(stage, file);

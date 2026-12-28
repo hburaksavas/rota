@@ -110,6 +110,8 @@ interface DailyPlan {
 }
 
 interface Sprint {
+  productId?: string;
+  goal?: string;
   id: string;
   name: string;
   teamId: string;
@@ -427,7 +429,16 @@ interface PlanningCalendar {
   exceptions?: { id: string; name: string; startDate: string; endDate: string; memberId?: string }[];
 }
 
+interface MemberProfile {
+  role: string;
+  seniority: string;
+  skills: string[];
+  domains: string[];
+  phases: PlanningPhase[];
+}
+
 interface Team {
+  profiles?: Record<string, MemberProfile>;
   id: string;
   name: string;
   members: string[];
@@ -472,7 +483,16 @@ interface ProductRule { id: string; projectId: string; title: string; body: stri
 interface FavspaceResource {
   id: string; title: string; url: string; shortcutPath?: string; collection: string; tags: string; note: string; projectId: string; itemId: string; pinned: boolean;
 }
+interface AiOperation {
+  id: string;
+  at: string;
+  key?: string;
+  undoOf?: string;
+  records: {productId?:string; resource: string; recordId: string; fields: string[]; created: boolean}[];
+}
+
 interface WorkspaceState {
+  aiOperations?: AiOperation[];
   favspace?: { enabled: boolean; sourcePins?: Record<string, boolean>; resources: FavspaceResource[] };
   meetings?: PoMeeting[];
   poRequests?: PoRequest[];

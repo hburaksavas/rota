@@ -1,4 +1,4 @@
-import { aiRecords } from "./ai-records";
+import { createAiService } from "./ai-service";
 import { installSearchableSelects } from "./searchable-select";
 import { renderFavspace, installFavspaceDrop } from "./favspace";
 import { appConfirm, appPrompt, appConfirmDeletion, isDeletionConfirmationEnabled, setDeletionConfirmationEnabled } from "./dialogs";
@@ -1244,7 +1244,7 @@ function toast(message: string): void {
   toastTimer = window.setTimeout(() => toastRoot.classList.remove("show"), 2500);
 }
 
-function toastUndoButton(action: "undo-backlog-change" | "undo-deletion"): HTMLButtonElement {
+function toastUndoButton(action: "undo-ai" | "undo-backlog-change" | "undo-deletion"): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "toast-undo-button";
@@ -4335,7 +4335,14 @@ function updateNewForm(): void {
 }
 
 function teamMemberRowMarkup(member = "", index = 0, memberId = ""): string {
-  return '<div class="team-member-row" data-member-id="' + esc(memberId) + '"><span class="team-member-index">' + String(index + 1).padStart(2, "0") + '</span><input class="field-input" name="members" maxlength="80" autocomplete="off" value="' + esc(member) + '" placeholder="Üye adı soyadı"><button type="button" class="team-member-remove" data-remove-team-member aria-label="Üyeyi kaldır" title="Üyeyi kaldır">×</button></div>';
+  const profile = state.teams.map(t => t.profiles?.[memberId]).find(Boolean);
+  const input = (key:string,label:string,value = "") => '<label class="field-label">' + label + '<input class="field-input" data-skill="' + key + '" maxlength="240" value="' + esc(value) + '"></label>';
+  const details = '<details class="member-profile"><summary>Yetkinlikler</summary><div class="form-two-col">' +
+    input("role","Rol",profile?.role) + input("seniority","Kıdem",profile?.seniority) +
+    input("skills","Teknolojiler (virgülle)",profile?.skills.join(", ")) + input("domains","Uzmanlık alanları (virgülle)",profile?.domains.join(", ")) +
+    '</div><div class="member-phases">' + [["analysis","Analiz"],["development","Yazılım"],["test","Test"]].map(([kind,label]) =>
+      '<label><input type="checkbox" data-skill-phase value="' + kind + '" ' + (profile?.phases.includes(kind as PlanningPhase) ? "checked" : "") + '> ' + label + '</label>').join("") + '</div></details>';
+  return '<div class="team-member-row" data-member-id="' + esc(memberId) + '"><span class="team-member-index">' + String(index + 1).padStart(2, "0") + '</span><input class="field-input" name="members" maxlength="80" autocomplete="off" value="' + esc(member) + '" placeholder="Üye adı soyadı"><button type="button" class="team-member-remove" data-remove-team-member aria-label="Üyeyi kaldır" title="Üyeyi kaldır">×</button>' + details + '</div>';
 }
 
 function updateTeamMemberRows(): void {
@@ -4365,13 +4372,22 @@ function saveTeam(event: SubmitEvent): void {
   const members = [...new Set(values.getAll("members").map((member) => String(member).trim()).filter(Boolean))];
   const memberRows = [...(event.target as HTMLFormElement).querySelectorAll<HTMLElement>(".team-member-row")].map((row) => ({ name: row.querySelector<HTMLInputElement>('input[name="members"]')?.value.trim() || "", id: row.dataset.memberId || "" })).filter((row) => row.name);
   const memberIds = Object.fromEntries(memberRows.map((row) => [row.name, row.id || "MEMBER-" + Math.random().toString(36).slice(2, 12).toUpperCase()]));
+  const profiles: Record<string,MemberProfile> = {};
+  for (const row of (event.target as HTMLFormElement).querySelectorAll<HTMLElement>(".team-member-row")) {
+    const key = memberIds[row.querySelector<HTMLInputElement>('[name="members"]')!.value.trim()];
+    if (!key) continue;
+    const field = (name:string) => row.querySelector<HTMLInputElement>('[data-skill="' + name + '"]')!.value.trim();
+    const tags = (name:string) => [...new Set(field(name).split(",").map(t => t.trim()).filter(Boolean))];
+    const phases = [...row.querySelectorAll<HTMLInputElement>("[data-skill-phase]:checked")].map(el => el.value as PlanningPhase);
+    profiles[key] = {role:field("role"),seniority:field("seniority"),skills:tags("skills"),domains:tags("domains"),phases};
+  }
   if (!members.length) { toast("Takıma en az bir üye ekle."); return; }
   if (state.teams.some((team) => team.name.toLocaleLowerCase("tr-TR") === name.toLocaleLowerCase("tr-TR") && team.id !== id)) { toast("Bu takım adı zaten kullanılıyor."); return; }
   if (id) {
     const team = state.teams.find((entry) => entry.id === id);
     if (!team) return;
     const previousNames = new Map(Object.entries(team.memberIds || {}).map(([member, memberId]) => [memberId, member]));
-    team.name = name; team.members = members; team.memberIds = memberIds;
+    team.name = name; team.members = members; team.memberIds = memberIds; team.profiles = profiles;
     const updateAssignments = (assignments: WorkAssignment[]) => assignments.forEach((assignment) => {
       if (assignment.teamId !== team.id) return;
       const renamed = memberRows.find((row) => row.id && (row.id === assignment.memberId || previousNames.get(row.id) === assignment.member));
@@ -4381,7 +4397,7 @@ function saveTeam(event: SubmitEvent): void {
     state.projects.forEach((project) => updateAssignments(project.assignments || []));
     state.items.forEach((item) => { item.assignments = validAssignments(getWorkAssignments(item)); syncLegacyAssignmentFields(item); });
     state.projects.forEach((project) => { project.assignments = validAssignments(project.assignments || []); });
-  } else state.teams.push({ id: nextId("TEAM"), name, members, memberIds });
+  } else state.teams.push({ id: nextId("TEAM"), name, members, memberIds, profiles });
   save();
   const returnToSettings = teamEditorReturnToSettings;
   teamEditorReturnToSettings = false;
@@ -5074,7 +5090,7 @@ function openWorkspaceSettings(panel?: string): void {
 }
 
 // Ayarlar merkezi: mevcut bölümleri sol menülü gruplara taşır; alanlar ve işleyiciler aynı kalır.
-type SettingsPanelId = "general" | "appearance" | "teams" | "work" | "integrations" | "data";
+type SettingsPanelId = "general" | "appearance" | "teams" | "work" | "integrations" | "ai-history" | "data";
 let settingsActivePanel: SettingsPanelId = "general";
 const SETTINGS_PANELS: { id: SettingsPanelId; label: string; description: string; icon: string; selectors: string[] }[] = [
   { id: "general", label: "Genel", description: "Kurum, çalışma alanı ve profil bilgilerin.", icon: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>', selectors: [".settings-intro", "#workspace-form > .form-two-col", ".deletion-settings", ".settings-note", ".settings-actions"] },
@@ -5082,6 +5098,7 @@ const SETTINGS_PANELS: { id: SettingsPanelId; label: string; description: string
   { id: "teams", label: "Takımlar", description: "Atamalarda kullanılan ekipler ve üyeler.", icon: '<circle cx="9" cy="8" r="3.2"/><path d="M3 19a6 6 0 0 1 12 0"/><path d="M16 5.2a3 3 0 0 1 0 5.8M18.5 19a5.5 5.5 0 0 0-3-4.9"/>', selectors: [".settings-team-section"] },
   { id: "work", label: "Tahmin ve sözlük", description: "Efor birimi, etiketler ve ürün alanları.", icon: '<path d="M3 12V4h8l9.5 9.5a2 2 0 0 1 0 2.8l-5.2 5.2a2 2 0 0 1-2.8 0z"/><circle cx="7.5" cy="8.5" r="1.3"/>', selectors: [".estimate-settings", ".dictionary-settings"] },
   { id: "integrations", label: "Entegrasyonlar", description: "Jira Server / Data Center bağlantısı.", icon: '<path d="M9 3v5M15 3v5"/><path d="M6 8h12v3a6 6 0 0 1-12 0z"/><path d="M12 17v4"/>', selectors: [".jira-settings-block"] },
+  { id: "ai-history", label: "AI işlemleri", description: "Son 100 işlem. Ayrıntılar için bir kaydı aç.", icon: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5M12 7v5l3 2"/>', selectors: [] },
   { id: "data", label: "Veri ve yedekleme", description: "Bağlantı kontrolü, elle ve otomatik yedekler.", icon: '<ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13"/><path d="M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/>', selectors: [".workspace-link-report", ".backup-settings:not(.estimate-settings)"] }
 ];
 
@@ -5098,6 +5115,50 @@ function activateSettingsPanel(id: SettingsPanelId, focusTab = false): void {
   form.querySelectorAll<HTMLElement>("[data-settings-panel]").forEach((panel) => { panel.hidden = panel.dataset.settingsPanel !== id; });
   const scroller = form.querySelector<HTMLElement>(".settings-panels");
   if (scroller) scroller.scrollTop = 0;
+}
+
+function renderAiHistory(panel: HTMLElement): void {
+  panel.querySelector(".ai-history")?.remove();
+  const list = document.createElement("div");
+  list.className = "ai-history";
+  const names: Record<string,string> = {sprints:"Sprint",releases:"Release",items:"Backlog işi",plans:"Proje planı",tasks:"Kişisel görev"};
+  const fields: Record<string,string> = {
+    goal:"Sprint hedefi", itemIds:"Kapsam", closed:"Kapanış", teamId:"Takım", endDate:"Bitiş", plannedDate:"Planlanan tarih",actualDate:"Gerçek tarih",dateReason:"Tarih değişikliği nedeni",title:"Başlık", name:"Ad", productId:"Ürün", planId:"Plan", memberIds:"Üyeler", phases:"Aşamalar",
+    status:"Durum", type:"Tür", labels:"Etiketler", description:"Açıklama", acceptance:"Kabul kriterleri",
+    archived:"Arşiv durumu", blocker:"Blokaj", dependsOnIds:"Bağımlılıklar", group:"İş paketi", priority:"Öncelik", startDate:"Başlangıç",
+    targetDate:"Hedef tarih", ownerId:"Sorumlu", due:"Son tarih", done:"Tamamlanma"
+  };
+  const history = state.aiOperations || [];
+  if (!history.length) list.innerHTML = '<p class="settings-intro">Henüz AI üzerinden bir değişiklik yapılmadı.</p>';
+  for (const operation of history) {
+    const row = document.createElement("details");
+    const date = new Date(operation.at).toLocaleString("tr-TR");
+    const label = operation.undoOf ? "Geri alındı" : operation.records.length > 1 ? "Toplu işlem" : operation.records[0]?.created ? "Oluşturuldu" : "Güncellendi";
+    row.innerHTML = '<summary><strong>' + label + '</strong> · ' + operation.records.length + ' adım <time>' + esc(date) + '</time></summary>' +
+      '<small>İşlem kimliği · ' + esc(operation.id) + '</small>' +
+      (operation.undoOf ? '<small>Geri alınan işlem · ' + esc(operation.undoOf) + '</small>' : '') +
+      operation.records.map(record => {
+        const title = record.resource === "sprints" ? state.sprints.find(s=>s.id === record.recordId)?.name : record.resource === "releases" ? state.releases.find(r=>r.id === record.recordId)?.name : record.resource === "items" ? state.items.find(i=>i.id === record.recordId)?.title :
+          record.resource === "plans" ? state.projectPlans?.find(p=>p.id === record.recordId)?.name : state.tasks.find(t=>t.id === record.recordId)?.title;
+        return '<p><strong>' + esc(names[record.resource] || record.resource) + ' · ' + esc(title || record.recordId) + '</strong><small>' +
+          esc(record.recordId) + ' · ' + esc(record.fields.map(k => fields[k] || k).join(", ")) + '</small></p>';
+      }).join("");
+    if (aiService.canUndo(state,operation.id)) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button button-secondary button-small";
+      button.textContent = "İşlemi geri al";
+      button.onclick = async () => {
+        button.disabled = true;
+        const result = await runAiCommand({resource:"operations",recordId:operation.id,action:"undo",write:true},true);
+        if (result.status !== 200) toast((result.data as {error:string}).error);
+        renderAiHistory(panel);
+      };
+      row.append(button);
+    }
+    list.append(row);
+  }
+  panel.append(list);
 }
 
 function buildSettingsCenter(scrollTop = 0): void {
@@ -5126,6 +5187,7 @@ function buildSettingsCenter(scrollTop = 0): void {
     panel.setAttribute("aria-labelledby", "settings-tab-" + definition.id);
     panel.innerHTML = '<header class="settings-panel-header"><span class="settings-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24">' + definition.icon + '</svg></span><div><h3>' + esc(definition.label) + '</h3><p>' + esc(definition.description) + '</p></div></header>';
     definition.selectors.forEach((selector) => form.querySelectorAll(selector).forEach((node) => { if (!claimed.has(node) && node.parentElement === form) { claimed.add(node); panel.append(node); } }));
+    if (definition.id === "ai-history") renderAiHistory(panel);
     panels.append(panel);
   });
   // Tanımlanmamış yeni bir bölüm eklenirse kaybolmasın: Genel grubunun sonuna alınır.
@@ -8970,31 +9032,54 @@ window.addEventListener("beforeunload", () => { window.clearTimeout(formDraftTim
 
 installFavspaceDrop(() => state, () => activeView === "favspace", save, render);
 
-if (desktop?.aiResult) window.addEventListener("rota-ai", async event => {
-  const { id, expires, resource, recordId, changes } = (event as CustomEvent).detail;
-  const reply = (status: number, data: unknown) => desktop.aiResult!(id, status, data);
-  if (Date.now() >= expires) return;
-  if (unreadableWorkspace !== null) return reply(503, { error: "Çalışma alanı okunamadı." });
-  if (changes && (inlineBacklogEdit || modalRoot.querySelector(".modal") || document.activeElement?.matches("input, textarea, select, [contenteditable]")))
-    return reply(409, { error: "Rota’da düzenleme açık." });
+const aiService = createAiService();
+async function runAiCommand(command: Parameters<typeof aiService.execute>[1], localUndo = false) {
+  if (unreadableWorkspace !== null) return {status:503,data:{error:"Çalışma alanı okunamadı."}};
+  if (command.write && !localUndo && (inlineBacklogEdit || modalRoot.querySelector(".modal") || document.activeElement?.matches("input, textarea, select, [contenteditable]")))
+    return {status:409,data:{error:"Rota’da düzenleme açık."}};
   let result;
   try {
-    result = aiRecords(state, {resource, recordId, changes}, {
-      assignments: getWorkAssignments,
-      changed(item, created, fields) {
+    result = aiService.execute(state,command,{
+      assignments:getWorkAssignments,
+      status(item,status,blocker) {
+        const oldCount = item.activity?.length || 0;
+        applyWorkStatus(item,status,blocker);
+        item.activity?.slice(0,item.activity.length-oldCount).forEach(entry => { entry.actor = "AI"; });
+      },
+      changed(item,created,fields) {
         if (fields.includes("memberIds")) syncLegacyAssignmentFields(item);
-        addWorkActivity(item, created ? "created" : "change", (created ? "AI oluşturdu · " : "AI güncelledi · ") + fields.join(", "));
+        addWorkActivity(item,created ? "created" : "change",(created ? "AI oluşturdu · " : "AI güncelledi · ") + fields.join(", "));
         item.activity![0].actor = "AI";
       }
     });
   } catch (error) {
-    return reply(400, {error: error instanceof Error ? error.message : "Geçersiz kayıt."});
+    return {status:400,data:{error:error instanceof Error ? error.message : "Geçersiz kayıt."}};
   }
-  if (!changes || result.status >= 400) return reply(result.status,result.data);
+  if (!result.committed) return result;
   const saved = save();
   const write = workspaceStore.savedToDisk();
   render();
-  if (!saved || !await write.catch(() => false)) return reply(503, { error: "Değişiklik bellekte, disk kaydı doğrulanamadı." });
-  toast(recordId ? "AI güncelledi · " + recordId : "AI kayıt oluşturdu");
-  return reply(result.status, result.data);
+  aiService.rememberSaved(state);
+  if (!saved || !await write.catch(() => false)) return {status:503,data:{error:"Değişiklik bellekte, disk kaydı doğrulanamadı."}};
+  if (command.action === "undo") toast("AI işlemi geri alındı.");
+  else {
+    const recordId = state.aiOperations![0].id;
+    const button = toastUndoButton("undo-ai");
+    button.onclick = async () => {
+      const undo = await runAiCommand({resource:"operations",recordId,action:"undo",write:true});
+      if (undo.status !== 200) toast((undo.data as {error:string}).error);
+    };
+    toast("AI değişiklikleri kaydedildi. ");
+    toastRoot.append(button);
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toastRoot.classList.remove("show"),8000);
+  }
+  return result;
+}
+
+if (desktop?.aiResult) window.addEventListener("rota-ai", async event => {
+  const command = (event as CustomEvent).detail;
+  if (Date.now() >= command.expires) return;
+  const result = await runAiCommand(command);
+  await desktop.aiResult!(command.id,result.status,result.data);
 });

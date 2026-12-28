@@ -281,12 +281,21 @@ const assetServer = createServer(async (request, response) => {
     return;
   }
   if (pathname === "/workspace-boot.js") {
+    response.writeHead(200, { "Content-Type": mimeTypes[".js"], "Cache-Control":"no-store" });
+    response.end("window.__rotaBoot?.();");
+    return;
+  }
+  if (pathname === "/desktop-workspace") {
+    if (request.method !== "GET" || request.headers["x-rota-token"] !== bridgeToken) {
+      response.writeHead(403).end();
+      return;
+    }
     // Uygulama kodundan önce senkron yüklenir; böylece çalışma alanı açılışta dosyadan okunur.
     let boot;
     try { const raw = await workspaceFile.read(); boot = raw === null ? { status: "missing" } : { status: "ok", raw }; }
     catch (error) { boot = { status: "error", message: String(error?.message || error) }; }
-    response.writeHead(200, { "Content-Type": mimeTypes[".js"], "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin" });
-    response.end("window.__ROTA_WORKSPACE__ = " + JSON.stringify(boot) + ";" + desktopBootScript);
+    response.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin" });
+    response.end(JSON.stringify(boot));
     return;
   }
   if (!allowedAssets.has(pathname)) { response.writeHead(404).end("Not found"); return; }
@@ -314,7 +323,7 @@ const navigationPreload = `(() => {
   document.addEventListener('click', event => { const link = event.target.closest?.('a[href]'); if (link && !allowed(link.href)) event.preventDefault(); }, true);
   document.addEventListener('submit', event => { if (!allowed(event.target.action)) event.preventDefault(); }, true);
 })();`;
-const webview = appWindow.createWebview({ url: "about:blank", nativeFileDrop: true, enableDevtools: process.env.ROTA_WEBVIEW_DEVTOOLS === "1", webContext: app.createWebContext({ dataDirectory: profilePath }) });
+
 const pomodoro = createPomodoroController({
   notify: (session) => new Promise((resolveNotification, rejectNotification) => {
     const notification = new Notification(session.phase === "focus" ? "Rota · Odak süren tamamlandı" : "Rota · Molan tamamlandı", {
@@ -424,6 +433,20 @@ const desktopBootScript = navigationPreload + `window.rotaDesktop = Object.fromE
 }]));
 window.addEventListener("DOMContentLoaded", () => window.rotaDesktop.rendererReady(), { once: true });`;
 
+// Oturum anahtarı yalnızca yerel WebView2 penceresine verilir.
+const preload = `if (window === window.top && location.origin === ${JSON.stringify(appOrigin)} && location.pathname === "/index.html") {
+  window.__rotaBoot = () => {
+    delete window.__rotaBoot;
+    window.__ROTA_WORKSPACE__ = {status:"error",message:"Masaüstü kaydı alınamadı."};
+    ${desktopBootScript}
+    const request = new XMLHttpRequest();
+    request.open("GET", "/desktop-workspace", false);
+    request.setRequestHeader("X-Rota-Token", ${JSON.stringify(bridgeToken)});
+    request.send();
+    if (request.status === 200) window.__ROTA_WORKSPACE__ = JSON.parse(request.responseText);
+  };
+}`;
+const webview = appWindow.createWebview({ url: "about:blank", preload, nativeFileDrop: true, enableDevtools: process.env.ROTA_WEBVIEW_DEVTOOLS === "1", webContext: app.createWebContext({ dataDirectory: profilePath }) });
 const nativeDropBridge = installNativeFileDrop(appWindow, webview);
 installDesktopShutdown(app, assetServer, appWindow, () => workspaceFile.flushSync());
 webview.loadUrl(`${appOrigin}/index.html`);
