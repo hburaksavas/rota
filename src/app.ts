@@ -5117,6 +5117,33 @@ function activateSettingsPanel(id: SettingsPanelId, focusTab = false): void {
   if (scroller) scroller.scrollTop = 0;
 }
 
+function renderAiAccess(panel: HTMLElement): void {
+  const access = desktop?.aiAccess;
+  if (!access) return;
+  const section = document.createElement("section");
+  section.className = "backup-settings";
+  section.innerHTML = '<label class="deletion-confirmation-choice"><input type="checkbox" id="ai-access" role="switch" disabled> AI erişimini etkinleştir</label>' +
+    '<p>Bu bilgisayardaki diğer uygulamalar da izin verilen kayıtları anahtarsız okuyabilir ve değiştirebilir. Tercih hemen uygulanır.</p>' +
+    '<code></code><p role="status"></p>';
+  section.querySelector("code")!.textContent = location.origin + "/ai/v1/guide";
+  panel.append(section);
+  const toggle = section.querySelector("input")!;
+  const status = section.querySelector<HTMLElement>('[role="status"]')!;
+  async function refresh(value?: boolean) {
+    toggle.disabled = true;
+    try {
+      toggle.checked = await (value === undefined ? access!() : access!(value));
+      status.textContent = toggle.checked ? "Yerel erişim açık." : "Yerel erişim kapalı.";
+      toggle.disabled = false;
+    } catch {
+      if (value !== undefined) { toggle.checked = !value; toggle.disabled = false; }
+      status.textContent = value === undefined ? "Erişim durumu okunamadı." : "Erişim tercihi kaydedilemedi.";
+    }
+  }
+  toggle.onchange = () => void refresh(toggle.checked);
+  void refresh();
+}
+
 function renderAiHistory(panel: HTMLElement): void {
   panel.querySelector(".ai-history")?.remove();
   const list = document.createElement("div");
@@ -5187,7 +5214,7 @@ function buildSettingsCenter(scrollTop = 0): void {
     panel.setAttribute("aria-labelledby", "settings-tab-" + definition.id);
     panel.innerHTML = '<header class="settings-panel-header"><span class="settings-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24">' + definition.icon + '</svg></span><div><h3>' + esc(definition.label) + '</h3><p>' + esc(definition.description) + '</p></div></header>';
     definition.selectors.forEach((selector) => form.querySelectorAll(selector).forEach((node) => { if (!claimed.has(node) && node.parentElement === form) { claimed.add(node); panel.append(node); } }));
-    if (definition.id === "ai-history") renderAiHistory(panel);
+    if (definition.id === "ai-history") { renderAiAccess(panel); renderAiHistory(panel); }
     panels.append(panel);
   });
   // Tanımlanmamış yeni bir bölüm eklenirse kaybolmasın: Genel grubunun sonuna alınır.

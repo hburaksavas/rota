@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -16,7 +15,7 @@ async function port() {
   return port;
 }
 const root = await mkdtemp(join(tmpdir(), "rota-ai-"));
-const appPort = await port(), token = randomUUID();
+const appPort = await port();
 const base = "http://127.0.0.1:" + appPort + "/ai/v1/";
 await writeFile(join(root,"workspace.json"), JSON.stringify({
   profile: {}, teams:[{id:"team",name:"Ekip",members:["Ece","Can"],memberIds:{Ece:"M",Can:"N"},profiles:{M:{role:"Geliştirici",seniority:"Kıdemli",skills:["Java"],domains:["Kredi"],phases:["development"]}}}], projects: [{id:"p", name:"Ürün", color:"blue"},{id:"private",name:"Gizli",color:"green"}],
@@ -30,7 +29,7 @@ async function startHost(readOnly = false, scoped = false) {
   if (!process.argv.includes("--headless")) {
     debugPort = await port();
     const child = spawn(process.execPath, ["scripts/start-node-webview.mjs"], { stdio: "inherit", windowsHide: true,
-      env: { ...process.env, ...options, ROTA_USER_DATA_DIR: root, ROTA_WEBVIEW2_USER_DATA: join(root,"profile"), ROTA_APP_PORT: appPort,  ROTA_WEBVIEW2_DEBUG_PORT:String(debugPort), ROTA_AI_READ_ONLY:readOnly ? "1" : "0", ROTA_AI_TOKEN: token } });
+      env: { ...process.env, ...options, ROTA_USER_DATA_DIR: root, ROTA_WEBVIEW2_USER_DATA: join(root,"profile"), ROTA_APP_PORT: appPort,  ROTA_WEBVIEW2_DEBUG_PORT:String(debugPort), ROTA_AI_READ_ONLY:readOnly ? "1" : "0" } });
     const exit = new Promise(resolve => child.once("exit", resolve));
     return async () => { child.kill(); await exit; };
   }
@@ -43,7 +42,7 @@ async function startHost(readOnly = false, scoped = false) {
   const file = join(root,"workspace.json");
   const state = JSON.parse(await readFile(file,"utf8"));
   const service = createAiService();
-  const api = createAiApi(token, async command => {
+  const api = createAiApi(async command => {
     try {
       const result = service.execute(state,command,{
         assignments: item => item.assignments || [],
@@ -53,13 +52,13 @@ async function startHost(readOnly = false, scoped = false) {
       if (result.committed) await writeFile(file,JSON.stringify(state));
       api.finish(command.id,result.status,result.data);
     } catch(error) { api.finish(command.id,400,{error:error.message}); }
-  },readOnly,options);
+  },{...options,ROTA_AI_READ_ONLY:readOnly ? "1" : "0"});
   const server = createServer(api.handle).listen(appPort,"127.0.0.1");
   return () => server.close();
 }
 let stopHost = await startHost();
 async function call(path, body, status = 200, headers = {}) {
-  const res = await fetch(base + path, { signal: AbortSignal.timeout(15000), headers: { ...headers, Authorization: "Bearer " + token, "Content-Type": "application/json" },
+  const res = await fetch(base + path, { signal: AbortSignal.timeout(15000), headers: { ...headers, "Content-Type": "application/json" },
     method: body ? (/^(items|plans|tasks|sprints|releases)\/[^/]+$/.test(path) ? "PATCH" : "POST") : "GET", body: JSON.stringify(body) });
   const data = await res.json();
   assert.equal(res.status, status, JSON.stringify(data).slice(0,200));
@@ -69,7 +68,7 @@ async function waitForStartup() {
   const start = Date.now();
   while (Date.now()-start < 12000) {
     try {
-      const res = await fetch(base+"members", { signal:AbortSignal.timeout(4000), headers:{Authorization:"Bearer "+token} });
+      const res = await fetch(base+"members", { signal:AbortSignal.timeout(4000) });
       await res.text();
       if (res.ok) {
         console.log("API hazır (" + (Date.now()-start) + " ms)");
@@ -85,7 +84,9 @@ async function waitForStartup() {
 }
 try {
   await waitForStartup();
-  assert.equal((await fetch(base+"guide")).status,401);
+  assert.equal((await fetch(base+"guide")).status,200);
+  assert.equal((await fetch(base+"guide",{headers:{Origin:"https://example.org"}})).status,403);
+  assert.deepEqual((await call("openapi.json")).security,[]);
   assert.equal((await call("guide")).name,"Rota");
   if (!process.argv.includes("--headless")) {
     const origin = new URL(base).origin;
@@ -324,7 +325,37 @@ try {
       await page.locator("#settings-tab-teams").waitFor();
       assert.deepEqual((await call("members/M")).skills,["Java","Kotlin"]);
       console.log("Yetkinlik düzenleme doğrulandı.");
+      await page.locator("#settings-tab-ai-history").click();
+      await page.getByText("Yerel erişim açık.",{exact:true}).waitFor();
+      await page.locator("#ai-access").uncheck();
+      await page.getByText("Yerel erişim kapalı.",{exact:true}).waitFor();
+      await call("guide",undefined,403);
+      await call("items",{productId:"p",title:"Kapalı"},403);
     } finally {await browser.close();}
+  }
+  if (debugPort) {
+    await stopHost();
+    stopHost = await startHost();
+    const {chromium} = await import("playwright");
+    let browser;
+    for (let n=0; n<30 && !browser; n++) {
+      await sleep(300);
+      browser = await chromium.connectOverCDP("http://127.0.0.1:"+debugPort,{timeout:1500}).catch(()=>undefined);
+    }
+    assert.ok(browser);
+    try {
+      const page = browser.contexts()[0].pages()[0];
+      page.setDefaultTimeout(8000);
+      await page.locator(".profile").first().click();
+      await page.locator("#settings-tab-ai-history").click();
+      await page.getByText("Yerel erişim kapalı.",{exact:true}).waitFor();
+      await call("openapi.json",undefined,403);
+      await page.locator("#ai-access").check();
+      await page.getByText("Yerel erişim açık.",{exact:true}).waitFor();
+      assert.equal((await call("guide")).auth,"none");
+      assert.equal((await call("health")).ready,true);
+      console.log("AI erişim tercihi yeniden açılışta doğrulandı.");
+    } finally { await browser.close(); }
   }
   console.log("AI HTTP testi geçti.");
 } finally {

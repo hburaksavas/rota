@@ -77,8 +77,8 @@ export function createContract(guide,filters) {
   for (const path of ["health","openapi.json","guide","guide/planning","guide/items","guide/capacity","guide/examples","guide/workflows"])
     add("get","/"+path,"Rota · "+path);
   return {openapi:"3.1.0",info:{title:"Rota",version:"1.0.0",description:guide.description},
-    servers:[{url:guide.base}],security:[{bearerAuth:[]}],paths,
-    components:{securitySchemes:{bearerAuth:{type:"http",scheme:"bearer"}},schemas}};
+    servers:[{url:guide.base}],security:[],paths,
+    components:{schemas}};
 }
 
 export function guideSections(guide) {

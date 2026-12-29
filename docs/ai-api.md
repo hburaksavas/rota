@@ -4,24 +4,22 @@ Rota bir modele veri göndermez. Aynı bilgisayardaki istemci Rota açıkken ba�
 
 ## Başlatma
 
-Rota kapalıyken proje dizininde PowerShell üzerinden anahtar üretin. Yerel istemciyi aynı oturumdan başlatıp anahtarı ortam değişkeninden Bearer başlığına ekleyecek şekilde yapılandırın. Anahtarı model mesajına veya URL’ye koymayın.
+Rota’yı normal şekilde açın. Yerel API varsayılan olarak açıktır. Token veya ortam değişkeni gerekmez. AI istemcisine şu adresi verin.
+
+`http://127.0.0.1:41739/ai/v1/guide`
+
+**Ayarlar → AI işlemleri → AI erişimini etkinleştir** seçeneği erişimi anında açar veya kapatır. Tercih cihazda saklanır. Kapalıyken rehber dahil tüm AI uçları 403 döndürür.
+
+PowerShell ile denemek için aşağıdaki komutları kullanabilirsiniz.
 
 ```powershell
-$env:ROTA_AI_TOKEN = node -p "require('node:crypto').randomBytes(32).toString('hex')"
-$headers = @{ Authorization = "Bearer $env:ROTA_AI_TOKEN" }
 $base = "http://127.0.0.1:41739/ai/v1"
-Start-Process -FilePath (Get-Command npm.cmd).Source -ArgumentList "start" -WindowStyle Hidden
-```
-
-Rota açıldıktan sonra aynı oturumda rehberi ve listeleri okuyun.
-
-```powershell
-Invoke-RestMethod "$base/guide" -Headers $headers | ConvertTo-Json -Depth 8
-Invoke-RestMethod "$base/products" -Headers $headers
-Invoke-RestMethod "$base/members" -Headers $headers
-Invoke-RestMethod "$base/plans" -Headers $headers
-Invoke-RestMethod "$base/items" -Headers $headers
-Invoke-RestMethod "$base/tasks" -Headers $headers
+Invoke-RestMethod "$base/guide" | ConvertTo-Json -Depth 8
+Invoke-RestMethod "$base/products"
+Invoke-RestMethod "$base/members"
+Invoke-RestMethod "$base/plans"
+Invoke-RestMethod "$base/items"
+Invoke-RestMethod "$base/tasks"
 ```
 
 ## Plan oluşturma ve atama
@@ -52,16 +50,16 @@ Invoke-RestMethod "$base/tasks" -Headers $headers
 
 ```powershell
 $id = [uri]::EscapeDataString((Read-Host "Plan kimliği"))
-Invoke-RestMethod "$base/plans/$id" -Headers $headers -Method Patch -ContentType "application/json" -Body '{"targetDate":"2027-04-30"}'
+Invoke-RestMethod "$base/plans/$id" -Method Patch -ContentType "application/json" -Body '{"targetDate":"2027-04-30"}'
 ```
 
 ## Erişim ve gizlilik
 
-Varsayılan olarak anahtarı bilen istemci tüm listeleri okuyabilir ve izin verilen alanları onaysız değiştirebilir. Yalnızca analiz ve simülasyon için Rota’yı başlatmadan önce PowerShell'de `$env:ROTA_AI_READ_ONLY = "1"` ayarlayın. Rehberdeki `readOnly` değeri etkin modu gösterir. Bu ayar tüm AI istemcilerine uygulanır.
+Erişim açıkken bu bilgisayardaki her yerel uygulama tüm listeleri okuyabilir ve izin verilen alanları onaysız değiştirebilir. Yalnızca analiz ve simülasyon için Rota’yı başlatmadan önce PowerShell'de `$env:ROTA_AI_READ_ONLY = "1"` ayarlayın. Rehberdeki `readOnly` değeri etkin modu gösterir. Bu ayar tüm AI istemcilerine uygulanır.
 
 Masaüstü başlangıç verisine erişim için WebView2 oturumuna özel ayrı bir anahtar gerekir. Bu önlem, çalışma alanı dosyasını okuyabilen yerel süreçlere karşı yalıtım sağlamaz.
 
-İzinler Rota başlatılırken okunur. Değişiklik için uygulamayı kapatıp aşağıdaki ayarlarla yeniden başlatın. Ürün kimliklerini `GET /products` ile öğrenin. Örnek kimlikleri kendi değerlerinizle değiştirin.
+İsteğe bağlı ek kısıtlar Rota başlatılırken okunur. Değişiklik için uygulamayı kapatıp aşağıdaki ayarlarla yeniden başlatın. Ürün kimliklerini `GET /products` ile öğrenin. Örnek kimlikleri kendi değerlerinizle değiştirin.
 
 ```powershell
 $env:ROTA_AI_PRODUCT_IDS = "P1,P2"
@@ -93,7 +91,7 @@ $env:ROTA_AI_ARCHIVE = "0"
 
 ## Rehber ve OpenAPI
 
-Tüm isteklerde aynı Bearer anahtarını kullanın. `GET /health` uygulamanın çalışma alanına eriştiğini doğrular. `GET /openapi.json` etkin izinlere göre OpenAPI 3.1 sözleşmesini döndürür. Salt okunur modda simülasyon ve doğrulama kullanılabilir. Rehberdeki alan tanımlarını bu işlemlerde de kullanabilirsiniz.
+`GET /health` uygulamanın çalışma alanına eriştiğini doğrular. `GET /openapi.json` etkin izinlere göre OpenAPI 3.1 sözleşmesini döndürür. Salt okunur modda simülasyon ve doğrulama kullanılabilir. Rehberdeki alan tanımlarını bu işlemlerde de kullanabilirsiniz.
 
 | GET | İçerik |
 |---|---|
@@ -141,7 +139,7 @@ Content-Type: application/json
 - `GET /releases/{id}/readiness` kapsamı, açık ve bloke işleri gösterir. `allItemsDone` yalnızca dolu bir kapsamdaki tüm işler tamamlandığında doğru olur. Bu alan teknik yayın onayı vermez. Rota'da durumu değiştirmek harici bir dağıtım başlatmaz.
 - Toplu işlemlerde `itemIds` içine önceki adımda oluşturulan işin `$ref` değerini ekleyebilirsiniz. İş ve teslimat kayıtları birlikte geri alınır.
 
-Anahtar tanımsızsa veya 32–256 karakterlik biçime uymuyorsa API kapalıdır. ASCII harf, rakam ve `._~-` kullanılabilir. Portu ROTA_APP_PORT belirler. Origin başlığı taşıyan tarayıcı istekleri reddedilir. Erişimi kapatmak için Rota’yı kapatıp anahtarsız yeni bir oturumdan başlatın.
+Sunucu yalnızca 127.0.0.1 üzerinde dinler. Portu isteğe bağlı ROTA_APP_PORT belirler. Origin başlığı veya başka bir sayfa kaynaklı tarayıcı isteği reddedilir.
 
 ## Kapasite ve proje takvimi
 

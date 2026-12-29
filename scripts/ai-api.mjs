@@ -1,10 +1,10 @@
 import {createContract,guideSections} from "./ai-contract.mjs";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 const guide = {
   name: "Rota", version: 1, base: "/ai/v1",
   description: "Product Owner için yerel proje planı, Backlog ve kişisel görev yönetimi.",
-  auth: "Authorization: Bearer <token>",
+  auth: "none",
   resources: {
     sprints: {description:"Tek ürün ve takım için sprint",requiredOnCreate:["productId","name","teamId","startDate","endDate","itemIds"],writable:["name","teamId","startDate","endDate","itemIds","goal","closed"]},
     releases: {description:"Ürün yayını",requiredOnCreate:["productId","name","plannedDate"],writable:["name","plannedDate","actualDate","status","dateReason","itemIds"]},
@@ -124,8 +124,8 @@ function parseBody(command, body) {
   return body;
 }
 
-export function createAiApi(token, dispatch, readOnly = process.env.ROTA_AI_READ_ONLY === "1", options = process.env) {
-  if (!token || !/^[A-Za-z0-9._~-]{32,256}$/.test(token)) return null;
+export function createAiApi(dispatch, options = process.env, enabled = () => true) {
+  const readOnly = options.ROTA_AI_READ_ONLY === "1";
   const productIds = options.ROTA_AI_PRODUCT_IDS === undefined ? null :
     options.ROTA_AI_PRODUCT_IDS.split(",").map(id => id.trim()).filter(Boolean);
   const archiveEnabled = !readOnly && options.ROTA_AI_ARCHIVE === "1";
@@ -139,7 +139,6 @@ export function createAiApi(token, dispatch, readOnly = process.env.ROTA_AI_READ
   const contract = createContract(activeGuide,itemFilters);
   activeGuide.endpoints = Object.entries(contract.paths).flatMap(([path,methods])=>Object.keys(methods).map(m=>m.toUpperCase()+" "+path));
   const sections = guideSections(activeGuide);
-  const expected = Buffer.from("Bearer " + token);
   let pending;
   return {
     finish(id, status, data) {
@@ -150,9 +149,11 @@ export function createAiApi(token, dispatch, readOnly = process.env.ROTA_AI_READ
         res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
         res.end(JSON.stringify(data));
       };
-      const auth = Buffer.from(req.headers.authorization || "");
-      if (req.headers.origin || req.headers.host !== "127.0.0.1:" + req.socket.localPort ||
-          auth.length !== expected.length || !timingSafeEqual(auth, expected)) return send(401, { error: "Erişim reddedildi." });
+      const site = req.headers["sec-fetch-site"];
+      if (req.headers.origin !== undefined || (site && site !== "none") ||
+          req.headers.host !== "127.0.0.1:" + req.socket.localPort)
+        return send(403, {error:"Yalnızca doğrudan yerel erişim destekleniyor."});
+      if (!enabled()) return send(403,{error:"AI erişimi kapalı."});
       if (req.method === "GET") {
         if (req.url === "/ai/v1/guide") return send(200,activeGuide);
         if (req.url === "/ai/v1/openapi.json") return send(200,contract);
@@ -186,6 +187,7 @@ export function createAiApi(token, dispatch, readOnly = process.env.ROTA_AI_READ
         if (!itemDetails && step.resource === "items" && detailFields.some(k => Object.hasOwn(step.changes || {},k)))
           return send(403,{error:"İş ayrıntıları için izin gerekli."});
       }
+      if (!enabled()) return send(403,{error:"AI erişimi kapalı."});
       if (pending) return send(409, { error: "Başka bir işlem sürüyor." });
       const id = randomUUID();
       let timer;

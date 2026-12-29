@@ -247,17 +247,19 @@ const automaticBackup = async (workspace) => {
 const allowedAssets = new Set(["/", "/index.html", "/src/styles.css", "/src/po-tools.css", "/dist/renderer/app.js", "/dist/renderer/diagram.js"]);
 const bridgeToken = randomUUID();
 let rendererReady = false;
-const aiApi = createAiApi(process.env.ROTA_AI_TOKEN, command => {
+// Bu tercih çalışma alanı yedeklerinden bağımsız olarak cihazda kalır.
+const aiDisabledFile = join(dataRoot, "ai-disabled");
+let aiEnabled = await stat(aiDisabledFile).then(() => false, error => error.code === "ENOENT");
+const aiApi = createAiApi(command => {
   if (!rendererReady) throw new Error("Arayüz henüz hazır değil.");
   const payload = JSON.stringify(JSON.stringify(command));
   webview.evaluateScript(`window.dispatchEvent(new CustomEvent("rota-ai", {detail: JSON.parse(${payload})}))`);
-});
-delete process.env.ROTA_AI_TOKEN;
+}, process.env, () => aiEnabled);
 const assetServer = createServer(async (request, response) => {
   let pathname;
   try { pathname = decodeURIComponent(new URL(request.url || "/", "http://127.0.0.1").pathname); }
   catch { response.writeHead(400).end("Bad request"); return; }
-  if (aiApi && pathname.startsWith("/ai/")) return aiApi.handle(request, response);
+  if (pathname.startsWith("/ai/")) return aiApi.handle(request, response);
   if (pathname === "/desktop-api") {
     if (request.method !== "POST" || request.headers.origin !== appOrigin || request.headers["x-rota-token"] !== bridgeToken) {
       response.writeHead(403).end("Forbidden"); return;
@@ -347,7 +349,16 @@ function showMainWindow() {
 const showFallback = setTimeout(showMainWindow, 8000);
 const desktopMethods = {
   rendererReady: () => { rendererReady = true; showMainWindow(); },
-  ...(aiApi ? { aiResult: aiApi.finish } : {}),
+  aiResult: aiApi.finish,
+  aiAccess: async (enabled) => {
+    if (enabled !== undefined) {
+      if (typeof enabled !== "boolean") throw new Error("Geçersiz erişim tercihi.");
+      if (enabled) await rm(aiDisabledFile, {force:true});
+      else await writeFile(aiDisabledFile, "disabled", "utf8");
+      aiEnabled = enabled;
+    }
+    return aiEnabled;
+  },
   resolveDroppedFileShortcuts: async () => { const paths = nativeDropBridge.consumePaths(); return paths.length ? fileShortcuts(paths) : []; },
   createFileShortcuts: fileShortcuts,
   pickFileShortcuts: async () => { const paths = await appWindow.openFileDialog({ multiple: true, title: "Favspace’e dosya kısayolu ekle", filters: [{ name: "Tüm dosyalar", extensions: ["*"] }] }); return paths.length ? fileShortcuts(paths) : []; },
