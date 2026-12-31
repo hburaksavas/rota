@@ -3820,3 +3820,6 @@ body.dark-theme .planner-page .planner-warning { color: #ffc19b; }
 .member-profile .form-two-col, .member-phases { margin-top: 10px; }
 .member-phases { display: flex; gap: 15px; align-items: center; }
 .member-phases label { display: flex; gap: 5px; align-items: center; }
+
+.toast-root.show .backlog-jump { pointer-events: auto; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; padding: 3px 6px; }
+.toast-root:not(.show) .backlog-jump { visibility: hidden; }

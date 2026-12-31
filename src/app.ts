@@ -3442,6 +3442,7 @@ function commitInlineStatus(itemId: string): void {
   const item = itemById(itemId);
   const select = root.querySelector<HTMLSelectElement>('[data-inline-status="' + CSS.escape(itemId) + '"]');
   if (!item || !select) return;
+  const beforeMove = backlogPosition(item);
   const nextStatus = select.value as WorkStatus;
   if (nextStatus === item.status) { inlineBacklogEdit = null; updateBacklogRows(); return; }
   inlineBacklogEdit = null;
@@ -3450,8 +3451,9 @@ function commitInlineStatus(itemId: string): void {
   item.updated = "Az önce";
   if (!save()) { showInlineFeedback(itemId, "status", "Kaydedilemedi. Üstteki uyarıdan yeniden deneyin.", true); return; }
   updateBacklogRows();
+  indicateBacklogChange(beforeMove);
   showInlineFeedback(itemId, "status", "Kaydedildi");
-  root.querySelector<HTMLElement>('[data-inline-action="edit-status"][data-item-id="' + CSS.escape(itemId) + '"]')?.focus();
+  root.querySelector<HTMLElement>('[data-inline-action="edit-status"][data-item-id="' + CSS.escape(itemId) + '"]')?.focus({preventScroll:true});
 }
 
 function commitInlineType(itemId: string): void {
@@ -5750,6 +5752,8 @@ function closeModal(preserveDraftAttachments = false): void {
     list.scrollTop = backlogDetailScroll;
   }
   backlogDetailScroll = null;
+  if (detailPosition) indicateBacklogChange(detailPosition);
+  detailPosition = undefined;
   if (modalReturnFocus?.isConnected) modalReturnFocus.focus({ preventScroll: true });
   else if (modalReturnFocus?.matches(".backlog-title-open, .backlog-preview-button, .board-card")) {
     const id = CSS.escape(modalReturnFocus.dataset.openItem || "");
@@ -6300,6 +6304,7 @@ function openItem(id: string, direction?: "previous" | "next"): void {
   if (current?.dataset.openItem === id) { const item = itemById(id); if (item) refreshItemDetail(item); return; }
   const item = itemById(id); if (!item) return;
   if (detailEdit && !commitDetailEdit()) return;
+  detailPosition = activeView === "backlog" ? backlogPosition(item) : undefined;
   rememberDeskPin(current);
   const pin = deskPins.get(id);
   const selectedTab = pin?.tab || current?.querySelector<HTMLElement>("[data-detail-tab].selected")?.dataset.detailTab || "overview";
@@ -6885,6 +6890,78 @@ async function toggleAssetActive(id: string): Promise<void> {
   save(); render(); openAsset(id); toast(nextActive ? "Bileşen yeniden etkinleştirildi." : "Bileşen pasife alındı.");
 }
 
+function backlogPosition(item: WorkItem) {
+  const board = backlogMode === "board";
+  const rows = board ? filteredBacklogItems.filter(i => i.status === item.status) : filteredBacklogItems;
+  const index = rows.findIndex(i => i.id === item.id);
+  const offsets = [...root.querySelectorAll(".board-cards")].map(el => el.scrollTop);
+  return {id:item.id, status:item.status, priority:item.priority, board, index, offsets,
+    top:root.querySelector(".backlog-table-wrap")?.scrollTop || 0};
+}
+
+let detailPosition: ReturnType<typeof backlogPosition> | undefined;
+
+function indicateBacklogChange(before: ReturnType<typeof backlogPosition>): void {
+  const item = itemById(before.id);
+  if (!item || activeView !== "backlog" || before.index < 0 || before.board !== (backlogMode === "board")) return;
+  if (before.priority === item.priority && (before.board || before.status === item.status)) return;
+  const after = backlogPosition(item);
+  const wrap = root.querySelector<HTMLElement>(".backlog-table-wrap");
+  if (wrap) {
+    if (wrap.dataset.virtual) {
+      const start = Math.max(0, Math.floor(before.top / backlogWindowRowHeight) - 8);
+      if (start !== backlogWindowStart) { backlogWindowStart = start; updateBacklogRows(); }
+    }
+    wrap.scrollTop = before.top;
+  }
+  const restoreColumns = () => root.querySelectorAll(".board-cards").forEach((el,i) => { el.scrollTop = before.offsets[i] || 0; });
+  restoreColumns();
+  if (after.index < 0) { toast(item.id + " artık geçerli filtrelere uymuyor."); return; }
+  if (before.index === after.index) return;
+  const target = () => root.querySelector<HTMLElement>((before.board ? ".board-card" : ".backlog-work-row") + '[data-open-item="' + CSS.escape(item.id) + '"]');
+  const row = target();
+  const viewport = row?.closest(".board-cards, .backlog-table-wrap")?.getBoundingClientRect();
+  const bounds = row?.getBoundingClientRect();
+  const header = wrap?.querySelector("thead")?.getBoundingClientRect().bottom || 0;
+  if (row && bounds && viewport && bounds.top >= Math.max(viewport.top,header)-1 && bounds.bottom <= viewport.bottom+1) {
+    highlightBacklogMove(row);
+    return;
+  }
+  toast(item.id + " yeni konumuna taşındı. ");
+  const jump = document.createElement("button");
+  jump.type = "button";
+  jump.className = "backlog-jump";
+  jump.textContent = "İşe git";
+  jump.onclick = () => {
+    toastRoot.classList.remove("show");
+    if (activeView !== "backlog" || before.board !== (backlogMode === "board")) return;
+    const index = backlogPosition(item).index;
+    if (index < 0) { toast("İş geçerli görünümde bulunamadı."); return; }
+    if (!target()) {
+      if (before.board) boardDrawLimits[item.status] = Math.ceil((index+1)/40)*40;
+      else {
+        cancelAnimationFrame(backlogWindowFrame);
+        backlogWindowStart = Math.max(0,index-16);
+      }
+      updateBacklogRows();
+      restoreColumns();
+    }
+    const destination = target();
+    if (!destination) return;
+    destination.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+    const list = destination.closest<HTMLElement>(".backlog-table-wrap[data-virtual]");
+    if (list) {
+      cancelAnimationFrame(backlogWindowFrame);
+      backlogWindowStart = Math.max(0, Math.floor(list.scrollTop / backlogWindowRowHeight) - 8);
+    }
+    (destination.querySelector<HTMLElement>(".backlog-title-open") || destination).focus({preventScroll:true});
+    highlightBacklogMove(destination);
+  };
+  toastRoot.append(jump);
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toastRoot.classList.remove("show"),7000);
+}
+
 function highlightBacklogMove(target: HTMLElement): void {
   target.classList.add("backlog-move-highlight");
   window.setTimeout(() => target.classList.remove("backlog-move-highlight"), 850);
@@ -7455,6 +7532,7 @@ document.addEventListener("click", async (event) => {
     const followUpAt = (document.getElementById("blocker-follow-up") as HTMLInputElement | null)?.value || "";
     const updateNote = (document.getElementById("status-update-note") as HTMLTextAreaElement | null)?.value.trim() || "";
     if (!item || (status === "Bloke" && (!reason || !nextStep || !expectedAction || !owner))) { toast("Bloke iş için neden, beklenen karar/iş, sonraki adım ve takip sahibini doldur."); return; }
+    const beforeMove = backlogPosition(item);
     if (!applyWorkStatus(item, status, status === "Bloke" ? { reason, nextStep, expectedAction, owner, followUpAt } : item.blocker, updateNote)) return;
     item.updated = "Az önce";
     const returnToBoard = statusUpdateReturnToBoard;
@@ -7469,6 +7547,7 @@ document.addEventListener("click", async (event) => {
       openItem(item.id);
     }
     toast("İşin durumu güncellendi.");
+    if (returnToBoard && backlogMode !== "board") indicateBacklogChange(beforeMove);
     return;
   }
   if (target.closest("[data-cancel-status-update]")) { const returnToBoard = statusUpdateReturnToBoard; statusUpdateReturnToBoard = false; if (returnToBoard) closeModal(); else if (activeItemId) openItem(activeItemId); else closeModal(); return; }

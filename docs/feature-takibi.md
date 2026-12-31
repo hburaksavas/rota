@@ -14,9 +14,9 @@
 
 - **Windows’ta hızlı yakalama penceresi.** Sistem genelinde çalışan bir klavye kısayolu, başka bir uygulamadayken küçük bir Rota penceresi açar. Kullanıcı metin, bağlantı veya dosyayı kişisel gelen kutusuna kaydeder ve daha sonra bir işe, nota veya soruya dönüştürebilir. İlk kayıtta proje veya kayıt türü seçmek gerekmez.
 
-- **Backlog’da düzenleme sonrası işin konumunu göster.** Liste’de durum veya öncelik düzenlemesi ve Board’da öncelik düzenlemesi işi görünür alanda taşıdığında hedef kısa süre vurgulanır. Hedef ekran dışındaysa bildirimde **İşe git** eylemi sunulur.
-
 ## Tamamlanan
+
+- **Backlog’da düzenleme sonrası işin konumunu göster.** Liste’de durum veya öncelik düzenlemesi ve Board’da öncelik düzenlemesi işi görünür alanda taşıdığında hedef kısa süre vurgulanır. Hedef ekran dışındaysa bildirimde **İşe git** eylemi sunulur.
 
 - **Yetkinlik, sprint ve release planlaması.** Takım üyesi profilleri, kapasite ve yetkinlik önerileri, sprint kapsamı ve kapanış özeti, release tarihçesi ve işlerin hazır olma kontrolü eklendi. [AI API](ai-api.md) etkin izinlere göre OpenAPI 3.1 sözleşmesi ve konu bazlı rehber sunar.
 
