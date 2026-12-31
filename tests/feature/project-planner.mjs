@@ -96,6 +96,16 @@ try {
   await page.locator('.detail-modal').waitFor({ state: 'hidden' });
   assert.match(await itemRow('PAY-241').innerText(), /Kapasiteye göre kaydırıldı.*OTHER-1/);
 
+  await page.getByRole("button",{name:"AI Planlama Merkezi"}).click();
+  await page.locator("[data-scenario-phase]").selectOption("PAY-241/development");
+  assert.equal(await page.locator(".scenario-option").count(),2);
+  assert.match(await page.locator(".scenario-center aside").innerText(),/OTHER-1/);
+  assert.equal((await stored()).items.find(i=>i.id==="PAY-241").planning.phases[1].memberId,"DEV");
+  await page.setViewportSize({width:1080,height:720});
+  assert.ok(await page.locator(".planner-scroll").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await page.setViewportSize({width:1420,height:900});
+  assert.match(await page.locator(".scenario-option").first().innerText(),/1 gün erken/);
+  await page.getByRole("button",{name:"İş envanteri"}).click();
   const readSchedule = async () => calculatePlanningSchedule(await stored(), '2030-04-01');
   let schedule = await readSchedule();
   assert.deepEqual(schedule.items.get('PAY-241').phases.map((phase) => phase.start), ['2030-04-01', '2030-04-02', '2030-04-03']);

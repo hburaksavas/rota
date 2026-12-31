@@ -192,3 +192,22 @@ Rota’da **Ayarlar → AI işlemleri** bölümünde tarih, işlem kimliği, kay
 Yazma isteklerine benzersiz bir `Idempotency-Key` başlığı ekleyebilirsiniz. Son 100 işlemde aynı anahtar varsa sunucu 409 ve önceki `operationId` değerini döndürür. 503 veya 504 alırsanız yeniden göndermeden önce kayıtları ve geçmişi kontrol edin.
 
 `GET /operations` ve `GET /operations/{id}` zaman, etkilenen kayıt kimlikleri, alan adları ve `canUndo` bilgisini verir. İşlem geçmişi çalışma alanıyla saklanır. Geri alma kopyası yalnızca bellekte tutulur. Aynı oturumda, çalışma alanı değişmeden önce son AI işlemi bildirimdeki **Geri al** düğmesiyle veya gövdesiz `POST /operations/{id}/undo` ile geri alınabilir. Uygulama yeniden açıldığında geçmiş korunur ve geri alma kapanır.
+
+## AI Planlama Merkezi
+
+Ürün içinden **Projeler → Proje adı → AI Planlama Merkezi** sekmesini açın. İş ve faz seçtiğinizde Rota diğer ekip üyelerine atama seçeneklerini mevcut takvimle karşılaştırır. Her alternatif bağımsız hesaplanır. Ekipte faz yetkinliği belirtilmemiş kişiler ayrıca işaretlenir. Riskli işlerden doğrudan planlama düzenleyicisine geçebilirsiniz.
+
+Bağlı AI istemcisi de bir projedeki mevcut açık faz için öneri gönderebilir. İstek örneğindeki PLAN, I ve M değerlerini gerçek kimliklerle değiştirin.
+
+```http
+POST /ai/v1/plans/PLAN/proposals
+Content-Type: application/json
+
+{"itemId":"I","phase":"development","memberId":"M","minutes":240,"reason":"Yazılım fazındaki kapasite çakışmasını azaltmak için."}
+```
+
+- Üye plan ekibinde olmalı. Efor belirtilmezse mevcut efor korunur. Gerekçe 1–400 karakter olmalıdır.
+- Başarılı yanıt öneri kimliği ve `applied: false` döndürür. Öneri planı değiştirmez. Salt okunur modda öneri gönderilemez.
+- Son 30 öneri oturum boyunca bellekte tutulur. İlgili işin planlama bilgileri değişirse eski öneri gösterilmez. Rota kapatıldığında bekleyen öneriler silinir.
+- **Uygula** yalnızca seçilen fazın sorumlusunu ve eforunu kaydeder. İş düzeyindeki Backlog ataması korunur. **Reddet** öneriyi kaldırır. Son değişiklik bildirimden veya AI işlem geçmişinden geri alınabilir.
+- Bu inceleme akışı öneri adresine özeldir. Doğrudan PATCH ve toplu uygulama istekleri mevcut izinlere göre çalışmaya devam eder.

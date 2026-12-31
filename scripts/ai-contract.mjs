@@ -67,6 +67,7 @@ export function createContract(guide,filters) {
   for (const action of ["summary","risks","schedule"]) add("get","/plans/{id}/"+action,"Plan · "+action);
   add("get","/sprints/{id}/summary","Sprint sonucu ve kapasite");
   add("get","/releases/{id}/readiness","Release işlerinin tamamlanma durumu");
+  add("post","/plans/{id}/proposals","Planlama merkezine öneri gönder",[],object({itemId:text,phase:{enum:phases},memberId:text,minutes,reason:{...text,minLength:1,maxLength:400}},["itemId","phase","memberId","reason"]),true);
   add("post","/plans/{id}/simulate","Kaydetmeden planı karşılaştır",[],batch);
   add("post","/batch/validate","İşlemleri doğrula",[],batch);
   add("post","/batch/execute","Paketi uygula",[],batch,true);

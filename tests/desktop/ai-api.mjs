@@ -150,6 +150,11 @@ try {
   assert.equal(work.assignee,"Can");
   assert.equal(work.planning.planId,plan.id);
   assert.deepEqual(work.planning.phases.map(p=>[p.kind,p.memberId,p.minutes]),[["analysis","M",60],["development","M",300],["test","N",90]]);
+  const proposalPath = "plans/"+plan.id+"/proposals";
+  const proposal = {itemId:created.id,phase:"test",memberId:"M",minutes:120,reason:"Test ortamını bilen üyeye aktar."};
+  await call(proposalPath,{...proposal,memberId:"unknown"},400);
+  assert.equal((await call(proposalPath,proposal)).applied,false);
+  assert.equal((await call(url)).phases.test.minutes,90);
   assert.equal(final.tasks.find(t=>t.id===personal.id).owner,"Can");
   if (debugPort) {
     const { chromium } = await import("playwright");
@@ -164,6 +169,26 @@ try {
       assert.equal(restored.items.find(i=>i.id===created.id).title,body.title);
       assert.equal(restored.aiOperations[0].undoOf,edit.operationId);
       console.log("Pencereden geri alma ve disk kaydı doğrulandı.");
+      page.setDefaultTimeout(6000);
+      await page.locator('[data-project="p"]').click();
+      await page.locator('[data-product-tab="product-plans"]').click();
+      await page.locator('[data-planner-action="open-plan"][data-planner-id="'+plan.id+'"]').click();
+      await page.getByRole("button",{name:"AI Planlama Merkezi"}).click();
+      const offered = page.locator(".scenario-option").filter({hasText:proposal.reason});
+      await offered.waitFor();
+      await offered.locator('[data-planner-action="apply-offer"]').click();
+      await page.locator('[data-action="undo-ai"]').waitFor();
+      const after = await call(url);
+      assert.deepEqual(after.phases.test,{memberId:"M",minutes:120});
+      assert.equal(after.phases.development.minutes,300);
+      await page.locator('[data-action="undo-ai"]').click();
+      await page.getByText("AI işlemi geri alındı.",{exact:true}).waitFor();
+      assert.equal((await call(url)).phases.test.minutes,90);
+      await call(proposalPath,proposal);
+      await offered.locator('[data-planner-action="dismiss-offer"]').click();
+      await offered.waitFor({state:"hidden"});
+      assert.equal((await call(url)).phases.test.minutes,90);
+      console.log("Planlama Merkezi öneri, uygulama, geri alma ve ret doğrulandı.");
     } finally { await browser.close(); }
   }
   await call(url+"/archive",{},403);
@@ -215,6 +240,7 @@ try {
   assert.equal((await call("guide")).readOnly,true);
   assert.ok(!(await call("openapi.json")).paths["/sprints"].post);
   await call("sprints",{},403);
+  await call(proposalPath,proposal,403);
   assert.equal((await call("operations"))[0].undoOf,applied.operationId);
   await call(url,{title:"Yasak"},403);
   await call("batch/execute",batch,403);

@@ -16,6 +16,7 @@ const guide = {
     tasks: { description: "Kişisel görevler. Tek sorumlu, faz yok.", requiredOnCreate: ["title"], writable: ["title","due","done","ownerId"] }
   },
   instructions: [
+    "POST /plans/{id}/proposals ile açık faz için itemId, phase, memberId, reason ve isteğe bağlı minutes gönder. AI Planlama Merkezi’nde oturumluk öneri gösterilir. Kullanıcı uygulayana kadar kayıt değişmez.",
     "GET /recommendations için phase zorunlu. skills ve domains virgülle ayrılır. planId, minutes, role, seniority, from, to isteğe bağlıdır. Sıralama önce yeterli kapasite, sonra eşleşme ve faz teyidi, sonra en erken bitiştir. Öneri atamayı değiştirmez.",
     "Sprint ve release için itemIds bütün kapsamı değiştirir. Sprintte en az bir iş ve geçerli teamId gerekir. Sprinti PATCH closed:true ile kapat. Release tarihi değişince dateReason, Yayınlandı için actualDate gerekir.",
     "productIds null ise tüm ürünler erişilebilir. Ürün kısıtında kişisel görevler kapalıdır. Üye dizini ve toplam doluluk ortaktır. itemDetails kapalıysa açıklama, kabul kriterleri ve blokaj metinleri paylaşılmaz.",
@@ -44,6 +45,7 @@ const guide = {
     { method:"PATCH", path:"/ai/v1/items/{id}", body:{phases:{development:{minutes:300}}} },
     { method:"POST", path:"/ai/v1/tasks", body:{title:"Kapsamı gözden geçir",ownerId:"M"} },
     { method:"POST", path:"/ai/v1/plans/{id}/simulate", body:{operations:[{resource:"items",recordId:"I",changes:{phases:{test:{minutes:120}}}}]} },
+    {method:"POST",path:"/ai/v1/plans/{id}/proposals",body:{itemId:"I",phase:"development",memberId:"M",reason:"Yazılım fazındaki kapasite çakışmasını azaltmak için."}},
     {method:"GET",path:"/ai/v1/recommendations?phase=development&skills=Java&minutes=240"},
     {method:"POST",path:"/ai/v1/sprints",body:{name:"Sprint 1",teamId:"T",productId:"P",startDate:"2027-04-01",endDate:"2027-04-14",goal:"Başvuru akışı",itemIds:["I"]}},
     {method:"POST",path:"/ai/v1/releases",body:{name:"Nisan",productId:"P",plannedDate:"2027-04-20",itemIds:["I"]}},
@@ -101,6 +103,7 @@ function route(method, url) {
     if (resource === "operations" && action === "undo") return {...command,write:true};
     if (resource === "batch" && !action && ["execute","validate"].includes(recordId))
       return {...command,bulk:true,write:recordId === "execute"};
+    if (resource === "plans" && action === "proposals") return {...command,write:true};
     if (resource === "plans" && action === "simulate") return {...command,bulk:true};
   }
   if (!action && guide.resources[resource]?.writable && ((method === "POST" && !recordId) || (method === "PATCH" && recordId)))
@@ -108,6 +111,10 @@ function route(method, url) {
 }
 
 function parseBody(command, body) {
+  if (command.action==="proposals") {
+    if (!body || typeof body!=="object" || Array.isArray(body) || Object.keys(body).some(k=>!["itemId","phase","memberId","minutes","reason"].includes(k))) throw Error();
+    return {changes:body};
+  }
   if (!command.bulk) {
     if (!validFields(command.resource,command.recordId,body)) throw Error();
     return {changes:body};

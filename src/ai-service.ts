@@ -1,3 +1,4 @@
+import {receiveSuggestion} from "./planning-center";
 import {delivery, recommendations} from "./ai-delivery";
 import {calculatePlanningSchedule, planningMembers, todayInPlan} from "./planning-schedule";
 import {filterItems, type AiAccess} from "./ai-access";
@@ -98,6 +99,7 @@ export function createAiService() {
     if (resource === "capacity" || resource === "calendar" || (resource === "members" && action))
       return {status:200,data:capacityReport(state,cmd)};
     if (resource === "plans" && action && !state.projectPlans?.some(p => p.id === recordId && allowed(p.productId))) return missing;
+    if (resource === "plans" && action === "proposals") return receiveSuggestion(state,state.projectPlans!.find(p=>p.id===recordId)!,cmd.changes!);
     if (resource === "plans" && action && action !== "simulate") {
       const report = planReport(state,recordId!,cmd);
       return {status:200,data:action === "summary" ? report.summary : action === "risks" ? report.risks : report.items};

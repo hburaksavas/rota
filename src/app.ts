@@ -9120,7 +9120,13 @@ function toggleTheme(): void {
 syncThemeToggle();
 
 const poTools = createPoTools({ state: () => state, save, id: nextId, icon, esc, navigate: setView, activeProject: () => activeProjectId, openItem, toast, commitItemEdit: () => !detailEdit || commitDetailEdit(), responsesChanged: () => {} });
-const projectPlanner = createProjectPlanner({ root, modal: modalRoot, workspace: () => state, save, render, openItem, close: () => closeModal(), notify: toast, id: (prefix) => prefix + "-" + crypto.randomUUID(), escape: esc });
+const projectPlanner = createProjectPlanner({
+  async propose(choice) {
+    const result = await runAiCommand({resource:"items",recordId:choice.itemId,write:true,
+      changes:{phases:{[choice.phase]:{memberId:choice.memberId,minutes:choice.minutes}}}});
+    if (result.status!==200) toast((result.data as {error:string}).error);
+    return result.status===200;
+  }, root, modal: modalRoot, workspace: () => state, save, render, openItem, close: () => closeModal(), notify: toast, id: (prefix) => prefix + "-" + crypto.randomUUID(), escape: esc });
 initSidebarCustomization();
 initWorkspaceToolbar();
 initPomodoro({ desktop, modalRoot, record: workspaceFocusRecord, toast });
@@ -9160,6 +9166,10 @@ async function runAiCommand(command: Parameters<typeof aiService.execute>[1], lo
     });
   } catch (error) {
     return {status:400,data:{error:error instanceof Error ? error.message : "Geçersiz kayıt."}};
+  }
+  if (command.action==="proposals" && result.status===200) {
+    if (root.querySelector(".scenario-center") && !modalRoot.querySelector(".modal")) render();
+    toast("AI Planlama Merkezi’ne yeni öneri geldi.");
   }
   if (!result.committed) return result;
   const saved = save();

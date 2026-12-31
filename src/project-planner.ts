@@ -1,3 +1,4 @@
+import {createPlanningCenter, type Suggestion} from "./planning-center";
 import { calculatePlanningSchedule, planDate, planDay, planningCapacity, planningMembers, planningPhases, todayInPlan, validItemPlan } from "./planning-schedule";
 import type { ItemSchedule } from "./planning-schedule";
 
@@ -9,6 +10,7 @@ interface PlannerOptions {
   render: () => void;
   close: () => void;
   openItem: (id: string) => void;
+  propose: (choice: Suggestion) => Promise<boolean>;
   notify: (message: string) => void;
   id: (prefix: string) => string;
   escape: (value: string) => string;
@@ -27,7 +29,13 @@ export function createProjectPlanner(options: PlannerOptions) {
   let productId = "";
   let planId = "";
   let calendarDate = todayInPlan();
-  let currentTab: "inventory" | "timeline" | "capacity" = "inventory";
+  const center = createPlanningCenter(esc);
+  root.addEventListener("change", e=>{
+    if (e.target instanceof HTMLSelectElement && e.target.matches("[data-scenario-phase]")) {
+      center.select(e.target.value); options.render(); root.querySelector<HTMLElement>("[data-scenario-phase]")?.focus({preventScroll:true});
+    }
+  });
+  let currentTab: "center" | "inventory" | "timeline" | "capacity" = "inventory";
   let pending: { change: WorkspaceChange; after?: () => void } | undefined;
 
   const action = (name: string, label: string, id = "", style = "secondary") => `<button type="button" class="button button-${style} button-small" data-planner-action="${name}" data-planner-id="${esc(id)}">${esc(label)}</button>`;
@@ -83,8 +91,8 @@ export function createProjectPlanner(options: PlannerOptions) {
     const forecast = dates.finish && plan.targetDate && dates.finish > plan.targetDate;
     const memberNames = new Map(planningMembers(state).map((member) => [member.id, member.name]));
     const stats = `<div class="planner-stats"><div><small>Plan başlangıcı</small><strong>${dayLabel(plan.startDate)}</strong></div><div><small>Hedef bitiş</small><strong>${dayLabel(plan.targetDate)}</strong></div><div><small>${dates.pending ? "Kısmi bitiş tahmini" : "Bitiş tahmini"}</small><strong class="${forecast ? "planner-warning" : ""}">${dayLabel(dates.finish)}${forecast ? " · Hedef aşılıyor" : ""}</strong></div><div><small>İlerleme</small><strong>${items.filter((item) => item.status === "Tamamlandı").length} / ${items.length} iş</strong></div></div>`;
-    const viewTabs = `<div class="planner-tabs" aria-label="Plan görünümleri">${([["inventory", "İş envanteri"], ["timeline", "Takvim"], ["capacity", "Kapasite"]] as const).map(([key, label]) => `<button type="button" data-planner-action="tab" data-planner-id="${key}" aria-pressed="${key === currentTab}">${label}</button>`).join("")}</div>`;
-    const view = currentTab === "capacity" ? renderCapacity(state, plan, schedule) : currentTab === "timeline" ? renderTimeline(state, items, schedule.items, memberNames) : renderInventory(items, schedule.items, memberNames);
+    const viewTabs = `<div class="planner-tabs" aria-label="Plan görünümleri">${([["inventory", "İş envanteri"], ["timeline", "Takvim"], ["capacity", "Kapasite"], ["center","AI Planlama Merkezi"]] as const).map(([key, label]) => `<button type="button" data-planner-action="tab" data-planner-id="${key}" aria-pressed="${key === currentTab}">${label}</button>`).join("")}</div>`;
+    const view = currentTab === "center" ? center.view(state,plan,schedule) : currentTab === "capacity" ? renderCapacity(state, plan, schedule) : currentTab === "timeline" ? renderTimeline(state, items, schedule.items, memberNames) : renderInventory(items, schedule.items, memberNames);
     return stats + viewTabs + view;
   }
 
@@ -382,6 +390,13 @@ export function createProjectPlanner(options: PlannerOptions) {
       const fromItem = Boolean(control.closest(".detail-modal"));
       editWork(plannerId);
       if (fromItem) modal.querySelector(".planner-dialog")?.setAttribute("data-from-item", plannerId);
+    }
+    else if (plannerAction === "select-offer") { center.select(plannerId); options.render(); }
+    else if (plannerAction === "dismiss-offer") { center.remove(plannerId); options.render(); }
+    else if (plannerAction === "apply-offer") {
+      const choice=center.choice(Number(plannerId),workspace());
+      if (!choice) { options.render(); options.notify("Plan değişti. Güncel karşılaştırmayı kontrol et."); return true; }
+      void options.propose(choice).then(ok=>{ if (ok && choice.offerId) { center.remove(choice.offerId); options.render(); } });
     }
     else if (plannerAction === "calendar") editCalendar();
     else if (plannerAction === "tab") { currentTab = plannerId as typeof currentTab; options.render(); }

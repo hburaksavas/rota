@@ -16,6 +16,8 @@
 
 ## Tamamlanan
 
+- **AI Planlama Merkezi.** Proje içinde faz bazlı alternatifler, bitiş ve risk karşılaştırması, diğer işlere etkiler, oturumluk AI önerileri, uygulama, reddetme ve geri alma. [Öneri gönderme](ai-api.md#ai-planlama-merkezi)
+
 - **Backlog’da düzenleme sonrası işin konumunu göster.** Liste’de durum veya öncelik düzenlemesi ve Board’da öncelik düzenlemesi işi görünür alanda taşıdığında hedef kısa süre vurgulanır. Hedef ekran dışındaysa bildirimde **İşe git** eylemi sunulur.
 
 - **Yetkinlik, sprint ve release planlaması.** Takım üyesi profilleri, kapasite ve yetkinlik önerileri, sprint kapsamı ve kapanış özeti, release tarihçesi ve işlerin hazır olma kontrolü eklendi. [AI API](ai-api.md) etkin izinlere göre OpenAPI 3.1 sözleşmesi ve konu bazlı rehber sunar.
